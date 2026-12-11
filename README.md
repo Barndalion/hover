@@ -30,3 +30,19 @@ Hover requires Windows because it uses Windows Explorer and UI Automation APIs. 
 - `GUI/` — Explorer hover detection and preview popup
 - `core/` — preview engine, file indexing, database, and folder watcher
 - `parsers/` — document-specific preview generation
+
+## Build the Windows installer
+
+Use 64-bit Python on Windows. Install the application and build dependencies in the active environment:
+
+```powershell
+python -m pip install -r requirements-build.txt
+```
+
+Install Inno Setup 6, then run:
+
+```powershell
+.\build.ps1
+```
+
+The script creates the PyInstaller application in `dist\Hover` and the per-user installer at `dist\installer\Hover-Setup-1.1.0-x64.exe`. The installer creates a Start Menu shortcut and offers an optional desktop shortcut. Hover's database and previews are stored under `%LOCALAPPDATA%\Hover` and are not removed when the app is uninstalled.
