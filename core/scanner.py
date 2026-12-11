@@ -2,6 +2,7 @@ import os
 import sys
 from pathlib import Path
 from core.file_record_factory import FileRecordFactory
+from core.file_record import SUPPORTED
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -13,13 +14,7 @@ from core.errors import *
 class Scanner:
     def __init__(self, Engine):
         self.engine = Engine
-        self.SUPPORTED = {
-                        ".pdf",
-                        ".docx",
-                        ".jpg",
-                        ".jpeg",
-                        ".png"
-                    }
+        self.SUPPORTED = SUPPORTED
         self._total_files_scanned = 0
         self._total_supported_files = 0
         self._total_errors_encountered = 0
@@ -28,7 +23,6 @@ class Scanner:
     def fast_scan(self):
         start_path = os.path.expanduser('~')  
         max_depth = 3
-        print(f"Scanning files from {start_path}...")
         # os.walk will automatically go into Downloads, Desktop, etc.
         for root, dirs, files in os.walk(start_path):
             # --- Depth Control Logic ---

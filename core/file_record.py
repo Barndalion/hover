@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Optional
 
+SUPPORTED = {".pdf",".docx",".jpg",".jpeg",".png"}
+
 @dataclass(slots=True)
 class FileRecord:
     uuid: Optional[str] = None

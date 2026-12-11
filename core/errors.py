@@ -1,2 +1,2 @@
-class UnsupportFileError(Exception):
+class UnsupportedFileError(Exception):
     pass

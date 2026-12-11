@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from core.paths import PREVIEW_DIR
 
 import fitz
 from PIL import Image, ImageOps
@@ -15,9 +16,8 @@ from core.registry import ParserRegistry
 
 class PreviewGenerator:
     def __init__(self):
-        self._PATH = Path(__file__).resolve().parent
-        self._output_path = self._PATH / "previews" 
-        self._preview_size = 530
+        self._output_path =  PREVIEW_DIR
+        self._preview_size = 360
         self.registry = ParserRegistry(self)
 
     def _save_preview(self, image, out_file):
@@ -78,7 +78,7 @@ class PreviewGenerator:
         parser = self.registry.get_parser(record.extension)
 
         if not parser:
-            raise UnsupportFileError(record.extension)
+            raise UnsupportedFileError(record.extension)
 
         return parser(record.path, record.uuid)
         

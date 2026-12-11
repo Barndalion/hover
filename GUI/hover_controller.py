@@ -1,4 +1,9 @@
-import tkinter as tk
+
+from time import monotonic
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QCursor
+from PySide6.QtGui import QGuiApplication
 
 from GUI.hover_popup import HoverPopup
 from GUI.explorer_context import ExplorerContext
@@ -6,78 +11,178 @@ from GUI.explorer_context import ExplorerContext
 
 class HoverController:
     """
-    Owns all hover-detection logic. Polls the cursor on a Tk timer,
-    figures out which Explorer folder/file the user is interacting
-    with, and drives the watcher + popup accordingly.
+    Owns all hover-detection logic. Polls the cursor using Qt's event loop,
+    figures out which Explorer folder/file the user is interacting with,
+    and drives the watcher + popup accordingly.
 
     Everything about "does a preview exist" or "make one" goes through
     engine.get_status()/request_preview() - this class never touches
     the database or PreviewGenerator directly.
 
-    Polling (rather than a callback from the engine's worker thread) is
-    deliberate: Tk widgets can only be touched from the main thread, so
-    a worker-thread callback would need its own thread-safe hand-off
-    back to the GUI thread anyway - which is the same amount of
-    machinery as just checking get_status() on a timer.
+    Polling is deliberate: it keeps GUI operations on the main thread
+    while checking the engine for preview status changes.
+
+    Two small debounces sit on top of the raw poll:
+      - HOVER_INTENT_MS: a file has to stay under the cursor for this
+        long before we actually treat it as hovered.
+      - HIDE_GRACE_MS: when the cursor leaves a file, we wait this long
+        before hiding, in case it's just a gap between icons/rows.
     """
 
     POLL_INTERVAL_MS = 150
     PREVIEW_POLL_INTERVAL_MS = 250
+    PREVIEW_TIMEOUT_MS = 30_000
+    HOVER_INTENT_MS = 80
+    HIDE_GRACE_MS = 150
     DEBUG = False
 
-    def __init__(self, root: tk.Tk, engine, watcher, explorer_context: ExplorerContext = None):
-        self.root = root
+    def __init__(self, engine, watcher, explorer_context: ExplorerContext = None):
         self.engine = engine
         self.watcher = watcher
         self.explorer = explorer_context or ExplorerContext()
 
-        self.popup = HoverPopup(root)
+        self.popup = HoverPopup()
 
         self._hovered_path = None
-        self._pending_preview_check = None
+        self._hover_candidate = None
+        self._last_hover_pos = (0, 0)
+
+        # Qt timers
+        self._poll_timer = QTimer()
+        self._poll_timer.timeout.connect(self._poll)
+
+        self._intent_timer = QTimer()
+        self._intent_timer.setSingleShot(True)
+        self._intent_timer.timeout.connect(self._commit_hover)
+
+        self._hide_timer = QTimer()
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self._commit_hide)
+
+        self._preview_timer = QTimer()
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.timeout.connect(self._check_pending_preview)
+
+        # Path associated with the pending intent timer
+        self._pending_intent_path = None
+
+        # Position associated with the pending preview
+        self._pending_preview_path = None
+        self._pending_preview_pos = (0, 0)
+        self._pending_preview_started_at = None
 
     def start(self):
-        self._poll()
+        """Start periodic cursor polling."""
+        self._poll_timer.start(self.POLL_INTERVAL_MS)
+
+    def stop(self):
+        """Stop all scheduled operations and hide the popup."""
+        self._poll_timer.stop()
+        self._intent_timer.stop()
+        self._hide_timer.stop()
+        self._clear_pending_preview()
+        self.popup.hide()
 
     # -----------------------------
     # Polling loop
     # -----------------------------
 
     def _poll(self):
-        x, y = self.root.winfo_pointerxy()
+        pos = QCursor.pos()
+        
+        screen = QGuiApplication.screenAt(pos)
+        dpr = screen.devicePixelRatio() if screen else 1.0
+
+        # 2. Explicit physical x and y integers
+        x = int(round(pos.x() * dpr))
+        y = int(round(pos.y() * dpr))
+                
         hwnd = self.explorer.get_window_under_cursor(x, y)
 
         folder = self.explorer.get_active_folder(hwnd)
+
         if self.DEBUG:
-            print(f"HoverController poll: x={x} y={y} hwnd={hwnd} folder={folder}")
+            print(
+                f"HoverController poll: "
+                f"x={x} y={y} hwnd={hwnd} folder={folder}"
+            )
+
         if folder:
             self.watcher.change_folder(folder)
 
         hovered = self.explorer.get_file_under_cursor(x, y)
+
         if self.DEBUG:
             print(f"HoverController poll: hovered={hovered}")
 
-        if hovered != self._hovered_path:
-            self._on_hover_change(hovered, x, y)
-        elif hovered:
-            self.popup.move(x, y)
-
-        self.root.after(self.POLL_INTERVAL_MS, self._poll)
+        if hovered == self._hovered_path:
+            if hovered:
+                self.popup.move(x, y)
+        else:
+            self._on_hover_target_changed(hovered, x, y)
 
     # -----------------------------
-    # Hover state transitions
+    # Debounced hover state transitions
     # -----------------------------
 
-    def _on_hover_change(self, path, x, y):
-        self._hovered_path = path
+    def _on_hover_target_changed(self, path, x, y):
+        """The raw cursor target differs from what's currently committed/shown."""
 
-        if self._pending_preview_check is not None:
-            self.root.after_cancel(self._pending_preview_check)
-            self._pending_preview_check = None
+        if path == self._hover_candidate:
+            return
+
+        self._hover_candidate = path
+
+        # Cancel pending hover intent
+        self._intent_timer.stop()
+        self._pending_intent_path = None
 
         if path is None:
-            self.popup.hide()
+            # Cursor left the file. Delay hiding to smooth over gaps.
+            if not self._hide_timer.isActive():
+                self._hide_timer.start(self.HIDE_GRACE_MS)
             return
+
+        # A new file appeared under the cursor.
+        # A pending hide no longer applies.
+        self._hide_timer.stop()
+
+        self._last_hover_pos = (x, y)
+        self._pending_intent_path = path
+
+        self._intent_timer.start(self.HOVER_INTENT_MS)
+
+    def _commit_hover(self):
+        path = self._pending_intent_path
+        self._pending_intent_path = None
+
+        if path is None:
+            return
+
+        if path != self._hover_candidate:
+            return
+
+        x, y = self._last_hover_pos
+
+        self._hovered_path = path
+        self._show_for(path, x, y)
+
+    def _commit_hide(self):
+        if self._hover_candidate is not None:
+            return
+
+        self._hovered_path = None
+
+        self._clear_pending_preview()
+
+        self.popup.hide()
+
+    # -----------------------------
+    # Showing content for a committed hover
+    # -----------------------------
+
+    def _show_for(self, path, x, y):
+        self._clear_pending_preview()
 
         status = self.engine.get_status(path)
 
@@ -90,24 +195,58 @@ class HoverController:
             return
 
         self.popup.show_loading(x, y)
-        self.engine.request_preview(path)
-        self._await_preview(path, x, y)
 
-    def _await_preview(self, path, x, y):
-        if path != self._hovered_path:
-            return  # user moved on - stop chasing this preview
-
-        status = self.engine.get_status(path)
-
-        if status and status.status == "ready" and status.preview_path:
-            self.popup.show_preview(status.preview_path, x, y)
-            return
-
-        if status and status.status == "failed":
+        self._pending_preview_started_at = monotonic()
+        if self.engine.request_preview(path) is False:
+            self._clear_pending_preview()
             self.popup.show_unavailable(x, y)
             return
 
-        self._pending_preview_check = self.root.after(
-            self.PREVIEW_POLL_INTERVAL_MS,
-            lambda: self._await_preview(path, x, y),
+        self._await_preview(path, x, y)
+
+    def _clear_pending_preview(self):
+        self._preview_timer.stop()
+        self._pending_preview_path = None
+        self._pending_preview_started_at = None
+
+    def _await_preview(self, path, x, y):
+        if path != self._hovered_path:
+            return
+
+        status = self.engine.get_status(path)
+
+        if status and status.status == "ready":
+            self._clear_pending_preview()
+            if status.preview_path:
+                self.popup.show_preview(status.preview_path, x, y)
+            else:
+                self.popup.show_unavailable(x, y)
+            return
+
+        if status and status.status == "failed":
+            self._clear_pending_preview()
+            self.popup.show_unavailable(x, y)
+            return
+
+        if self._pending_preview_started_at is None:
+            self._pending_preview_started_at = monotonic()
+
+        elapsed_ms = (monotonic() - self._pending_preview_started_at) * 1000
+        remaining_ms = self.PREVIEW_TIMEOUT_MS - elapsed_ms
+        if remaining_ms <= 0:
+            self._clear_pending_preview()
+            self.popup.show_unavailable(x, y)
+            return
+
+        self._pending_preview_path = path
+        self._pending_preview_pos = (x, y)
+
+        self._preview_timer.start(
+            min(self.PREVIEW_POLL_INTERVAL_MS, max(1, int(remaining_ms)))
         )
+
+    def _check_pending_preview(self):
+        path = self._pending_preview_path
+        x, y = self._pending_preview_pos
+
+        self._await_preview(path, x, y)

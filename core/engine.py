@@ -59,11 +59,11 @@ class PreviewEngine:
 
     def add_job(self, record: FileRecord, priority: int = 10):
         self.jobs.put(self._job_item(priority, record))
-        print(f"Queued: {record.path} priority={priority}")
+  
 
     def add_delete_job(self, path: str, priority: int = 10):
         self.jobs.put(self._job_item(priority, DeleteJob(path)))
-        print(f"Queued deletion: {path} priority={priority}")
+        
 
     # -----------------------------
     # GUI-facing API
@@ -72,20 +72,23 @@ class PreviewEngine:
     # Everything else on this class is internal wiring.
     # -----------------------------
 
-    def request_preview(self, path: str):
+    def request_preview(self, path: str) -> bool:
         """
         Ensure a preview is queued for `path`. Safe to call for files
         that are already indexed and unchanged - process() will just
         no-op once it sees nothing needs reindexing. Scanner, the
         watcher, and HoverController all funnel through here instead
         of building FileRecords themselves.
+
+        Returns False when the file cannot be accessed and no job is queued.
         """
         try:
             record = FileRecordFactory.create_record(path)
         except OSError as e:
             print(f"Could not access {path}: {e}")
-            return
+            return False
         self.add_job(record, priority=1)
+        return True
 
     def get_status(self, path: str):
         """
@@ -101,14 +104,11 @@ class PreviewEngine:
         if isinstance(record,DeleteJob):
             self._handle_delete(record.path)
         elif existing is None:
-            print(f"No indexed record found for {record.path}; treating as new file")
             self._handle_new_file(record)
         else:
-            print(f"Found existing indexed record for {record.path}; rechecking metadata")
             self._handle_existing_file(existing, record)
 
     def _handle_new_file(self, record: FileRecord):
-        print(f"Processing new file: {record.path}")
         record.uuid = self._generate_UUID()
         record.status = "indexing"
         record.last_indexed = time.time()
@@ -132,10 +132,7 @@ class PreviewEngine:
                 record.status
             )
 
-            print(f"Completed preview for: {record.path}")
-
         except Exception as e:
-            print(f"Preview generation failed for {record.path}: {e}")
 
             self.database.update_status(
                 record.uuid,
@@ -143,7 +140,6 @@ class PreviewEngine:
             )
 
     def _handle_existing_file(self, existing: FileRecord, record: FileRecord):
-        print(f"Checking existing file: {record.path}")
 
         # File has not changed
         if not self._needs_reindex(existing, record):
@@ -173,10 +169,7 @@ class PreviewEngine:
                 record.status
             )
 
-            print(f"Reindexed existing file: {record.path}")
-
         except Exception as e:
-            print(f"Preview regeneration failed for {record.path}: {e}")
 
             self.database.update_status(
                 record.uuid,
@@ -187,7 +180,6 @@ class PreviewEngine:
         existing = self.database.get_file_by_path(path)
  
         if existing is None:
-            print(f"No indexed record found for deleted file {path}; nothing to do")
             return
  
         if existing.preview_path:
@@ -199,7 +191,6 @@ class PreviewEngine:
                 print(f"Could not remove preview file {preview_file}: {e}")
  
         self.database.delete_file(existing.uuid)
-        print(f"Removed index for deleted file: {path}")
 
     def _worker_loop(self):
         while not self._stop_event.is_set():

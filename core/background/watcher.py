@@ -1,6 +1,7 @@
 import sys
 import threading
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -8,7 +9,12 @@ if str(ROOT) not in sys.path:
 
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
+from core.file_record import SUPPORTED
 
+TEMP_FILE_PATTERN = re.compile(
+    r"^(?:~\$|\.~lock\.|\.tmp$|.*\.tmp$|.*\.temp$|.*\.bak$|.*\.swp$|.*\.swo$|.*\.crdownload$)",
+    re.IGNORECASE
+)
 
 class _DebouncedHandler(FileSystemEventHandler):
     """
@@ -22,9 +28,9 @@ class _DebouncedHandler(FileSystemEventHandler):
 
     DEBOUNCE_SECONDS = 1.5
 
-    def __init__(self, engine, supported_extensions):
+    def __init__(self, engine):
         self.engine = engine
-        self.supported = supported_extensions
+        self.supported = SUPPORTED
 
         self._timers = {}
         self._lock = threading.Lock()
@@ -35,7 +41,8 @@ class _DebouncedHandler(FileSystemEventHandler):
 
     def _should_handle(self, path: str) -> bool:
         name = Path(path).name
-        if name.startswith("~$"):
+
+        if TEMP_FILE_PATTERN.search(name):
             return False
         return Path(path).suffix.lower() in self.supported
 
@@ -114,18 +121,19 @@ class FilesystemWatcher:
     Explorer view are watched, not subfolders.
     """
 
-    SUPPORTED = {".pdf", ".docx", ".jpg", ".jpeg", ".png"}
-
     def __init__(self, engine):
         self.engine = engine
         self.observer = Observer()
-        self.handler = _DebouncedHandler(engine, self.SUPPORTED)
+        self.handler = _DebouncedHandler(engine)
         self._watch = None
         self._current_folder = None
 
     def start(self, folder_path: str):
         """Begin watching folder_path. Also handles switching folders."""
         if folder_path == self._current_folder:
+            return
+
+        if not Path(folder_path).is_dir():
             return
 
         if not self.observer.is_alive():
@@ -138,7 +146,6 @@ class FilesystemWatcher:
         self.engine.scanner.scan_folder(folder_path)
         self._watch = self.observer.schedule(self.handler, folder_path, recursive=False)
         self._current_folder = folder_path
-        print(f"Watching {folder_path}")
 
     def change_folder(self, folder_path: str):
         """Explicit entry point for switching the single active watch."""
@@ -155,5 +162,3 @@ class FilesystemWatcher:
         if self.observer.is_alive():
             self.observer.stop()
             self.observer.join(timeout=2)
-
-        print("Watcher stopped.")

@@ -8,19 +8,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.file_record import FileRecord
-
+from core.paths import DATABASE_DIR
 
 class Database:
     def __init__(self, db_folder: Optional[str] = None):
-        base_folder = (
-            Path(db_folder)
-            if db_folder
-            else Path(__file__).resolve().parent.parent / "database"
-        )
 
-        base_folder.mkdir(parents=True, exist_ok=True)
-
-        self.db_path = base_folder / "files.db"
+        self.db_path = DATABASE_DIR / "previews.db"
 
         self._initialize()
 

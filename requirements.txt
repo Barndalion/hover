@@ -1,0 +1,6 @@
+Pillow
+PyMuPDF
+watchdog
+pywin32
+comtypes
+PySide6
