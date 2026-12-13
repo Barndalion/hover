@@ -1,7 +1,11 @@
+import logging
 import zipfile
 import xml.etree.ElementTree as ET
 import io
 from PIL import Image, ImageDraw, ImageFont
+
+log = logging.getLogger(__name__)
+
 
 class DocxParser:
     def __init__(self, file_path):
@@ -103,8 +107,12 @@ class DocxParser:
                                     img.paste(p_img, (margin, cursor_y))
                                     cursor_y += p_img.height + 10
                                     cursor_x = margin
-                                except Exception as e:
-                                    print(f"Failed to render image {r_id}: {e}")
+                                except Exception:
+                                    log.exception(
+                                        "Failed to render embedded image %s in %s",
+                                        r_id,
+                                        self.file_path,
+                                    )
 
                     # 2. Handle Text inside the run
                     t_node = run.find('./w:t', self.ns)

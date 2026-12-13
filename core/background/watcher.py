@@ -1,3 +1,4 @@
+import logging
 import sys
 import threading
 from pathlib import Path
@@ -10,6 +11,8 @@ if str(ROOT) not in sys.path:
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 from core.file_record import SUPPORTED
+
+log = logging.getLogger(__name__)
 
 TEMP_FILE_PATTERN = re.compile(
     r"^(?:~\$|\.~lock\.|\.tmp$|.*\.tmp$|.*\.temp$|.*\.bak$|.*\.swp$|.*\.swo$|.*\.crdownload$)",
@@ -64,7 +67,10 @@ class _DebouncedHandler(FileSystemEventHandler):
     def _fire(self, path, callback):
         with self._lock:
             self._timers.pop(path, None)
-        callback(path)
+        try:
+            callback(path)
+        except Exception:
+            log.exception("Debounced file event failed for %s", path)
 
     def _cancel_pending(self, path):
         with self._lock:
@@ -134,6 +140,7 @@ class FilesystemWatcher:
             return
 
         if not Path(folder_path).is_dir():
+            log.warning("Skipping non-filesystem folder %s", folder_path)
             return
 
         if not self.observer.is_alive():
@@ -146,6 +153,7 @@ class FilesystemWatcher:
         self.engine.scanner.scan_folder(folder_path)
         self._watch = self.observer.schedule(self.handler, folder_path, recursive=False)
         self._current_folder = folder_path
+        log.info("Watching Explorer folder %s", folder_path)
 
     def change_folder(self, folder_path: str):
         """Explicit entry point for switching the single active watch."""
@@ -162,3 +170,5 @@ class FilesystemWatcher:
         if self.observer.is_alive():
             self.observer.stop()
             self.observer.join(timeout=2)
+
+        log.info("Filesystem watcher stopped")

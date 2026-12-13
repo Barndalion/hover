@@ -9,6 +9,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 LicenseFile=..\LICENSE
+SetupIconFile=..\assets\Angular DB Monogram on Black.ico
 DefaultDirName={localappdata}\Programs\{#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest

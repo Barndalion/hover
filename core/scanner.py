@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 from pathlib import Path
@@ -10,6 +11,9 @@ if str(ROOT) not in sys.path:
 
 from core.file_record import FileRecord
 from core.errors import *
+
+log = logging.getLogger(__name__)
+
 
 class Scanner:
     def __init__(self, Engine):
@@ -49,15 +53,20 @@ class Scanner:
                 self._total_supported_files += 1
                 try:
                     record = FileRecordFactory.create_record(absolute_path)
-                    print(f"Queued: {absolute_path}")
+                    log.debug("Queueing preview for %s", absolute_path)
                     self.engine.add_job(record)   
                 except OSError as e:
                     self._total_errors_encountered += 1
-                    print(f"Could not access {absolute_path}: {e}")
+                    log.warning("Could not access %s: %s", absolute_path, e)
                     continue
 
     def print_stats(self):
-        print(f"[====Stats Review====] \n Total files scanned = {self._total_files_scanned} \n Total supported files = {self._total_supported_files}/{self._total_files_scanned} \n Total errors encountered = {self._total_errors_encountered}")
+        log.info(
+            "Scan complete: files=%s supported=%s errors=%s",
+            self._total_files_scanned,
+            self._total_supported_files,
+            self._total_errors_encountered,
+        )
 
     def scan_folder(self, folder_path):
         """
@@ -65,11 +74,11 @@ class Scanner:
         only, no subfolders. Used by FilesystemWatcher whenever it
         switches to a new folder the user is actively browsing.
         """
-        print(f"Quick scan: {folder_path}")
+        log.info("Scanning Explorer folder %s", folder_path)
         try:
             entries = os.scandir(folder_path)
         except OSError as e:
-            print(f"Could not scan {folder_path}: {e}")
+            log.warning("Could not scan %s: %s", folder_path, e)
             return
 
         with entries:

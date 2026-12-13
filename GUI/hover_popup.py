@@ -131,6 +131,19 @@ class HoverPopup(QWidget):
         self._spinner_timer.stop()
         self._fade_out()
 
+    def hide_immediately(self):
+        self._spinner_timer.stop()
+        if self._fade_animation is not None:
+            self._fade_animation.stop()
+            self._fade_animation.deleteLater()
+            self._fade_animation = None
+
+        self._fade_target = 0.0
+        super().hide()
+        self._visible = False
+        self._content_mode = None
+        self._current_image = None
+
     # -----------------------------
     # Rendering
     # -----------------------------

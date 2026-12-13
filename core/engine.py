@@ -1,3 +1,4 @@
+import logging
 import sys
 import itertools
 from pathlib import Path
@@ -16,6 +17,8 @@ from core.file_record_factory import FileRecordFactory
 
 import uuid
 import time
+
+log = logging.getLogger(__name__)
 
 
 class PreviewEngine:
@@ -85,7 +88,7 @@ class PreviewEngine:
         try:
             record = FileRecordFactory.create_record(path)
         except OSError as e:
-            print(f"Could not access {path}: {e}")
+            log.warning("Could not access %s: %s", path, e)
             return False
         self.add_job(record, priority=1)
         return True
@@ -132,8 +135,8 @@ class PreviewEngine:
                 record.status
             )
 
-        except Exception as e:
-
+        except Exception:
+            log.exception("Preview generation failed for %s", record.path)
             self.database.update_status(
                 record.uuid,
                 "failed"
@@ -169,8 +172,8 @@ class PreviewEngine:
                 record.status
             )
 
-        except Exception as e:
-
+        except Exception:
+            log.exception("Preview regeneration failed for %s", record.path)
             self.database.update_status(
                 record.uuid,
                 "failed"
@@ -188,7 +191,7 @@ class PreviewEngine:
                 if preview_file.exists():
                     preview_file.unlink()
             except OSError as e:
-                print(f"Could not remove preview file {preview_file}: {e}")
+                log.warning("Could not remove preview file %s: %s", preview_file, e)
  
         self.database.delete_file(existing.uuid)
 
@@ -206,8 +209,8 @@ class PreviewEngine:
             try:
                 self.process(record)
 
-            except Exception as e:
-                print(f"Processing failed {record.path}: {e}")
+            except Exception:
+                log.exception("Processing failed for %s", record.path)
 
             finally:
                 self.jobs.task_done()

@@ -3,6 +3,13 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $repoRoot
 
+$iconPath = Join-Path $repoRoot "assets\Angular DB Monogram on Black.ico"
+if (-not (Test-Path -LiteralPath $iconPath -PathType Leaf)) {
+    throw "Application icon not found: $iconPath"
+}
+$iconPath = (Resolve-Path -LiteralPath $iconPath).Path
+$iconData = "$iconPath;assets"
+
 $compilerPaths = @()
 if ($env:ISCC_PATH) {
     $compilerPaths += $env:ISCC_PATH
@@ -53,6 +60,8 @@ python -m PyInstaller `
     --windowed `
     --onedir `
     --name Hover `
+    --icon $iconPath `
+    --add-data $iconData `
     --specpath "build\spec" `
     --distpath "dist" `
     --workpath "build\work" `

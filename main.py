@@ -1,30 +1,37 @@
+import logging
+import sys
+from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QCursor, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+
+from core.logging_config import configure_logging
+
+LOG_FILE = configure_logging()
+log = logging.getLogger(__name__)
+log.info("Logging to %s", LOG_FILE)
 
 from core.engine import PreviewEngine
 from core.background.watcher import FilesystemWatcher
 from GUI.hover_controller import HoverController
-
+from GUI.explorer_context import enable_dpi_awareness
 
 APP_NAME = "Hover"
+ICON_PATH = (
+    Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    / "assets"
+    / "Angular DB Monogram on Black.ico"
+)
 
 
 def _make_tray_icon():
-    pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.GlobalColor.transparent)
-
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(70, 130, 220))
-    painter.drawRoundedRect(4, 4, 56, 56, 14, 14)
-    painter.setBrush(QColor(255, 255, 255))
-    painter.drawEllipse(20, 20, 24, 24)
-    painter.end()
-
-    return QIcon(pixmap)
+    icon = QIcon(str(ICON_PATH))
+    try:
+        if icon.isNull():
+            raise RuntimeError(f"Could not load tray icon: {ICON_PATH}")
+    except:
+        print("e")
+    return icon
 
 
 def _start_tray_icon(app):
@@ -57,14 +64,17 @@ def _start_tray_icon(app):
 
 def main():
     # Initialize Qt
+    enable_dpi_awareness()
     app = QApplication([])
 
     # The application has no conventional main window.
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName(APP_NAME)
+    log.info("Starting %s", APP_NAME)
 
     tray_icon, tray_menu = _start_tray_icon(app)
     if tray_icon is None:
+        log.error("System tray is unavailable; shutting down")
         return
 
     # Initialize backend
@@ -92,6 +102,7 @@ def main():
 
         watcher.stop()
         engine.stop()
+        log.info("Stopped %s", APP_NAME)
 
 
 if __name__ == "__main__":

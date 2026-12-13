@@ -1,5 +1,6 @@
 
-from time import monotonic
+import logging
+from time import monotonic, perf_counter
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QCursor
@@ -7,6 +8,8 @@ from PySide6.QtGui import QGuiApplication
 
 from GUI.hover_popup import HoverPopup
 from GUI.explorer_context import ExplorerContext
+
+log = logging.getLogger(__name__)
 
 
 class HoverController:
@@ -89,37 +92,56 @@ class HoverController:
 
     def _poll(self):
         pos = QCursor.pos()
-        
+
         screen = QGuiApplication.screenAt(pos)
         dpr = screen.devicePixelRatio() if screen else 1.0
 
-        # 2. Explicit physical x and y integers
-        x = int(round(pos.x() * dpr))
-        y = int(round(pos.y() * dpr))
-                
-        hwnd = self.explorer.get_window_under_cursor(x, y)
+        physical_x = int(round(pos.x() * dpr))
+        physical_y = int(round(pos.y() * dpr))
+        qt_x, qt_y = pos.x(), pos.y()
+
+        hwnd = self.explorer.get_window_under_cursor(physical_x, physical_y)
 
         folder = self.explorer.get_active_folder(hwnd)
 
         if self.DEBUG:
-            print(
-                f"HoverController poll: "
-                f"x={x} y={y} hwnd={hwnd} folder={folder}"
+            log.debug(
+                "Poll: physical=(%s, %s) hwnd=%s folder=%s",
+                physical_x,
+                physical_y,
+                hwnd,
+                folder,
             )
 
         if folder:
             self.watcher.change_folder(folder)
 
-        hovered = self.explorer.get_file_under_cursor(x, y)
+        hit_test_started = perf_counter()
+        hovered = (
+            self.explorer.get_file_under_cursor(
+                physical_x,
+                physical_y,
+                folder_path=folder,
+            )
+            if folder
+            else None
+        )
+        hit_test_ms = (perf_counter() - hit_test_started) * 1000
+        if hit_test_ms >= self.POLL_INTERVAL_MS:
+            log.warning(
+                "Explorer file hit-test took %.1f ms in %s",
+                hit_test_ms,
+                folder,
+            )
 
         if self.DEBUG:
-            print(f"HoverController poll: hovered={hovered}")
+            log.debug("Poll: hovered=%s", hovered)
 
         if hovered == self._hovered_path:
             if hovered:
-                self.popup.move(x, y)
+                self.popup.move(qt_x, qt_y)
         else:
-            self._on_hover_target_changed(hovered, x, y)
+            self._on_hover_target_changed(hovered, qt_x, qt_y)
 
     # -----------------------------
     # Debounced hover state transitions
@@ -131,6 +153,7 @@ class HoverController:
         if path == self._hover_candidate:
             return
 
+        log.debug("Hover target changed: %s", path)
         self._hover_candidate = path
 
         # Cancel pending hover intent
@@ -146,6 +169,11 @@ class HoverController:
         # A new file appeared under the cursor.
         # A pending hide no longer applies.
         self._hide_timer.stop()
+
+        if path != self._hovered_path:
+            self._hovered_path = None
+            self._clear_pending_preview()
+            self.popup.hide_immediately()
 
         self._last_hover_pos = (x, y)
         self._pending_intent_path = path
