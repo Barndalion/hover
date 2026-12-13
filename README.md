@@ -1,6 +1,6 @@
 # Hover
 
-**Version 1.1.0**
+**Version 1.2.1-alpha**
 
 Hover is a Windows desktop utility that shows lightweight previews when you hover over supported files in File Explorer. It runs in the system tray and can be exited from the tray menu.
 
